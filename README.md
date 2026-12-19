@@ -299,18 +299,25 @@ dbt and publishes. Requests go out one page at a time (1,000 rows per page).
 
 Everything is written under `data/`, which git ignores. To put it elsewhere, set `PDC_DATA_ROOT`.
 
-Two sources use a key when one is set, and work without it (tests never see a key):
+Two sources use a key when one is set, and work without it (tests never see a key or reach either
+service):
 
 | Variable | Used by | Without it |
 | --- | --- | --- |
-| `PDC_AIS_KEY` | `sharing_excess/distribution_events`: geocodes each event's location with the City's [Address Information System](https://github.com/CityOfPhiladelphia/ais) (AIS), which gives each application a key (email ithelp@phila.gov, copying maps@phila.gov, and ask for the ticket to go to CityGeo) | `lat` and `lng` are empty; one log line says so |
+| `PDC_AIS_KEY` | `sharing_excess/distribution_events`, which geocodes each event's location with the City's [Address Information System](https://github.com/CityOfPhiladelphia/ais) (AIS). Public requests share a reduced rolling rate limit per client IP; a key only raises it (ask CityGeo: ithelp@phila.gov, copying maps@phila.gov) | geocoding still runs, at one lookup every 1.1 seconds instead of every 0.25 |
+| `PDC_AIS_MAX_LOOKUPS` | the most AIS lookups one run makes (default 300) | |
 | `ANTHROPIC_API_KEY` | `share_food_program/food_sites`: reads each site's opening hours out of its free-text description with a Claude model (`lib/hours.py`) | the hours columns are empty; one log line says so; nothing is sent |
 | `PDC_EXTRACT_MODEL` | the model that reads them (default `claude-haiku-5-5`, the cheapest) | |
 | `PDC_EXTRACT_MAX_CALLS` | the most model calls one run makes (default 200) | |
 
-Each location is sent to AIS once: the answers are kept beside the raw rows, in
+Each location is sent to AIS once, ever: the answers are kept beside the raw rows, in
 `raw/sharing_excess/distribution_events/geocodes/`, and read back on the next run (`cached` in
-`lib/land.py`), so only a location never seen before is looked up. Delete that folder to look
+`lib/land.py`), so only a location never seen before is looked up (about 80 on a first run, a few
+a week after). AIS's responses carry no rate-limit headers, so the pace above is set well under the
+limit; a 429 or 503 is waited out as its `Retry-After` says (or 5, 10, 20 seconds; at most 60),
+four tries in all. A location AIS cannot answer for is left out of the table, its rows without
+coordinates, and tried again on the next run; the asset still succeeds and its metadata counts
+lookups, cache hits, match types, failures and lookups over the cap. Delete that folder to look
 everything up again.
 
 The hours work the same way. A description can name a person or give a phone number or email, so it

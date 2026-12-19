@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import time as clock
@@ -23,11 +24,16 @@ AHEAD = timedelta(days=365)  # a repeating event with no end date is expanded th
 # Philadelphia when it names Philadelphia, PA or a 191xx ZIP.
 CITY = re.compile(r"\bPhiladelphia,?\s+(PA|Pennsylvania)\b|\bPA\s+191\d\d\b", re.IGNORECASE)
 # The City's Address Information System (AIS), which geocodes Philadelphia addresses and
-# intersections. It asks each application for a key (docs/APIUSAGE.md in CityOfPhiladelphia/ais):
-# with no PDC_AIS_KEY set, nothing is geocoded and the coordinates are empty.
+# intersections (CityOfPhiladelphia/ais, docs/APIUSAGE.md). Public requests share a reduced rolling
+# rate limit per client IP; a key (PDC_AIS_KEY) only raises it. Its responses carry no rate-limit
+# headers, so the pace is set here, well under the limit, and a 429 or 503 is waited out.
 AIS = "https://api.phila.gov/ais/v1/search/"
-AIS_PAUSE = 0.5  # seconds between requests
-AIS_CLIENT = requests.Client(raise_for_status=False).session  # retries, but a 404 is an answer
+AIS_PAUSE = 1.1  # seconds between lookups without a key
+AIS_PAUSE_WITH_KEY = 0.25  # and with one
+AIS_ATTEMPTS = 4  # a lookup answered 429 or 503 is tried this many times in all
+AIS_MAX_WAIT = 60.0  # the longest wait for one Retry-After, in seconds
+AIS_MAX_LOOKUPS = 300  # per run, unless PDC_AIS_MAX_LOOKUPS says otherwise
+AIS_CLIENT = requests.Client(raise_for_status=False, request_max_attempts=1).session  # retried below
 # The parts of a location after the street that AIS does not need.
 TAIL = re.compile(r"^(USA|United States|Philadelphia|Pennsylvania|PA(\s+\d{5}(-\d{4})?)?)$", re.IGNORECASE)
 
@@ -83,43 +89,83 @@ def ais_query(location: str) -> str | None:
     return " ".join(street.upper().split())
 
 
-def ais_lookup(query: str, key: str) -> dict:
+def retry_after(resp, attempt: int) -> float:
+    """How long to wait before trying again: the Retry-After header in seconds when it gives one,
+    else 5, 10, 20 seconds; never more than AIS_MAX_WAIT."""
+    value = resp.headers.get("Retry-After", "")
+    wait = float(value) if value.replace(".", "", 1).isdigit() else 5.0 * 2**attempt
+    return min(wait, AIS_MAX_WAIT)
+
+
+def ais_lookup(query: str, key: str | None, counts: dict) -> dict | None:
     """One AIS search: the first feature's point (WGS 84) and AIS's match_type; no point when AIS
-    finds nothing or only estimates the place (match_type "unmatched")."""
-    resp = AIS_CLIENT.get(AIS + quote(query), headers={**HEADERS, "Authorization": f"Gatekeeper-Key {key}"},
-                          timeout=30)
-    if resp.status_code not in (200, 404):  # 404: AIS found nothing
-        resp.raise_for_status()
-    features = resp.json().get("features") if resp.status_code == 200 else None
-    match = features[0].get("match_type") if features else "unmatched"
-    lng, lat = features[0]["geometry"]["coordinates"][:2] if features and match != "unmatched" else (None, None)
-    return {"query": query, "lat": lat, "lng": lng, "match_type": match,
-            "geocoded_at": datetime.now(UTC)}
+    finds nothing (404, or match_type "unmatched"). None when AIS gives no answer after
+    AIS_ATTEMPTS tries or fails otherwise: the query stays out of the cache, to be tried next run."""
+    headers = {**HEADERS, **({"Authorization": f"Gatekeeper-Key {key}"} if key else {})}  # never in the URL
+    for attempt in range(AIS_ATTEMPTS):
+        try:
+            resp = AIS_CLIENT.get(AIS + quote(query), headers=headers, timeout=30)
+        except requests.RequestException:
+            return None
+        if resp.status_code in (429, 503):
+            counts["rate_limited"] += 1
+            if attempt + 1 < AIS_ATTEMPTS:
+                clock.sleep(retry_after(resp, attempt))
+            continue
+        if resp.status_code not in (200, 404):  # 404: AIS found nothing
+            return None
+        try:
+            features = resp.json().get("features") if resp.status_code == 200 else None
+        except ValueError:
+            return None
+        match = features[0].get("match_type") if features else "unmatched"
+        lng, lat = features[0]["geometry"]["coordinates"][:2] if features and match != "unmatched" else (None, None)
+        return {"query": query, "lat": lat, "lng": lng, "match_type": match, "geocoded_at": datetime.now(UTC)}
+    return None
 
 
-def geocode(rows: list[dict], context: dg.AssetExecutionContext | None = None) -> dict:
+def geocode(rows: list[dict]) -> dict:
     """Add lat, lng and geocode_match to each row from its location, through AIS. Each query is
-    asked once: answers are kept in a lookup table beside the rows (raw/.../geocodes/), read back
-    on the next run, so only a location never seen before reaches AIS. Returns counts."""
+    asked once, ever: answers are kept in a lookup table beside the rows (raw/.../geocodes/), read
+    back on the next run, so only a location never seen before reaches AIS, at AIS_PAUSE apart (or
+    AIS_PAUSE_WITH_KEY), at most PDC_AIS_MAX_LOOKUPS a run. A query that fails is left out of the
+    table and its rows' coordinates empty, to be tried on the next run. Returns counts."""
     known = {c["query"]: c for c in cached("sharing_excess", "distribution_events", "geocodes")}
     queries = {r["location"]: ais_query(r["location"]) for r in rows}
-    key = os.environ.get("PDC_AIS_KEY")
-    new = sorted({q for q in queries.values() if q and q not in known})
-    if new and not key and context:
-        context.log.info(f"PDC_AIS_KEY is not set: {len(new)} locations not geocoded.")
-    for q in new if key else []:
-        known[q] = ais_lookup(q, key)
-        clock.sleep(AIS_PAUSE)
+    key = os.environ.get("PDC_AIS_KEY") or None
+    cap = int(os.environ.get("PDC_AIS_MAX_LOOKUPS") or AIS_MAX_LOOKUPS)
+    distinct = sorted({q for q in queries.values() if q})
+    new = [q for q in distinct if q not in known]
+    counts = {"ais_cache_hits": len(distinct) - len(new), "ais_lookups": 0, "ais_failed": 0, "ais_over_cap": 0,
+              "rate_limited": 0}
+    added = False
+    for q in new:
+        if counts["ais_lookups"] >= cap:
+            counts["ais_over_cap"] += 1
+            continue
+        if counts["ais_lookups"]:
+            clock.sleep(AIS_PAUSE_WITH_KEY if key else AIS_PAUSE)
+        counts["ais_lookups"] += 1
+        found = ais_lookup(q, key, counts)
+        if found is None:
+            counts["ais_failed"] += 1
+        else:
+            known[q], added = found, True
     for r in rows:
         hit = known.get(queries[r["location"]])
         r["lat"], r["lng"] = (hit["lat"], hit["lng"]) if hit else (None, None)
         r["geocode_match"] = hit["match_type"] if hit else None
-    if new and key:
+    if added:
         pipeline("sharing_excess", "distribution_events").run(
             list(known.values()), table_name="geocodes", write_disposition="replace", loader_file_format="parquet",
             columns={"lat": {"data_type": "double"}, "lng": {"data_type": "double"},
                      "match_type": {"data_type": "text"}, "geocoded_at": {"data_type": "timestamp"}})
-    return {"geocoded": sum(r["lat"] is not None for r in rows), "ais_requests": len(new) if key else 0}
+    matches: dict[str, int] = {}
+    for q in distinct:
+        if q in known:
+            matches[known[q]["match_type"]] = matches.get(known[q]["match_type"], 0) + 1
+    return {**counts, "ais_key": bool(key), "ais_match_types": json.dumps(dict(sorted(matches.items()))),
+            "ais_unmatched": matches.get("unmatched", 0), "rows_geocoded": sum(r["lat"] is not None for r in rows)}
 
 
 @dg.asset(key=["sharing_excess", "distribution_events"], group_name="sharing_excess", kinds={"dlt", "parquet"})
@@ -130,13 +176,15 @@ def distribution_events(context: dg.AssetExecutionContext) -> dg.MaterializeResu
     Sharing Excess deletes an event from the calendar when it will not take place, so the rows
     are the events listed on the day of the load. The calendar also lists other cities; an event
     whose location does not name Philadelphia (or has none) is left out. Locations are geocoded
-    with the City's AIS when PDC_AIS_KEY is set (see geocode). PHLASK read the same calendar
-    before.
+    with the City's AIS, each once (see geocode). PHLASK read the same calendar before.
     """
     resp = requests.get(URL, headers=HEADERS, timeout=60)
     every = occurrences(resp.content, datetime.now(UTC).date())
     rows = [r for r in every if CITY.search(r["location"] or "")]
-    counts = geocode(rows, context)
+    counts = geocode(rows)
+    if counts["ais_failed"] or counts["ais_over_cap"]:
+        context.log.warning(f"AIS: {counts['ais_failed']} lookups failed and {counts['ais_over_cap']} were over "
+                            "the cap; their rows have no coordinates and are tried again next run.")
     load = pipeline("sharing_excess", "distribution_events")
     load.run(rows, table_name="rows", write_disposition="replace", loader_file_format="parquet",
              columns={"end_at": {"data_type": "timestamp"}, "location": {"data_type": "text"},

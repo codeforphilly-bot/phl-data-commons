@@ -1,10 +1,12 @@
 """The loaders, against recorded responses (tests/fixtures): no request leaves the machine."""
 
+import json
 import re
 from datetime import date
 
 import dagster as dg
 import duckdb
+import pytest
 import responses
 
 from phl_data_commons.defs.phila import arcgis, carto
@@ -153,14 +155,17 @@ def test_sharing_excess_expands_repeating_events_into_occurrences():
     assert allday["all_day"] and allday["start_at"].isoformat() == "2027-01-01T05:00:00+00:00"
 
 
-def test_sharing_excess_lands_one_row_per_occurrence_in_philadelphia(data_root, instance):
-    with responses.RequestsMock() as rsps:
+def test_sharing_excess_lands_one_row_per_occurrence_in_philadelphia(data_root, instance, no_waiting):
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
         rsps.add(responses.GET, distribution_events.URL, body=(FIXTURES / "sharing_excess_calendar.ics").read_bytes())
+        rsps.add(responses.GET, PARK_URL, body=(FIXTURES / "ais_search.json").read_text())
+        rsps.add(responses.GET, re.compile(re.escape(distribution_events.AIS) + ".*"), status=500)  # AIS down for the rest
         result = dg.materialize([distribution_events.distribution_events], instance=instance)
-    assert result.success
+    assert result.success  # a failed lookup leaves coordinates empty; the asset still succeeds
     [mat] = result.get_asset_materialization_events()
     meta = {k: v.value for k, v in mat.materialization.metadata.items()}
     assert meta["outside_philadelphia"] == 2 and meta["no_location"] == 1  # Camden, and one with no location
+    assert meta["ais_lookups"] == 3 and meta["ais_failed"] == 2 and meta["rows_geocoded"] == 1
     rows = duckdb.sql(f"select * from '{data_root}/raw/sharing_excess/distribution_events/rows/*.parquet'")
     assert "description" not in rows.columns
     [(n, distinct, philadelphia)] = duckdb.sql("select count(*), count(distinct (uid, start_at)), "
@@ -187,36 +192,79 @@ def events_at(*locations):
     return [{"location": loc} for loc in locations]
 
 
-def test_geocoding_asks_ais_once_per_location_across_runs(data_root, monkeypatch):
-    monkeypatch.setenv("PDC_AIS_KEY", "test-key")
-    monkeypatch.setattr(distribution_events, "AIS_PAUSE", 0)
-    park = "Malcolm X Memorial Park, 5200 Larchwood Ave, Philadelphia, PA 19143, USA"
-    corner = "S 48th St & Florence Ave, Philadelphia, PA 19143, USA"
+PARK = "Malcolm X Memorial Park, 5200 Larchwood Ave, Philadelphia, PA 19143, USA"
+CORNER = "S 48th St & Florence Ave, Philadelphia, PA 19143, USA"
+PARK_URL = distribution_events.AIS + "5200%20LARCHWOOD%20AVE"
+CORNER_URL = distribution_events.AIS + "S%2048TH%20ST%20AND%20FLORENCE%20AVE"
+
+
+@pytest.fixture
+def no_waiting(monkeypatch):
+    waits = []
+    monkeypatch.setattr(distribution_events.clock, "sleep", waits.append)
+    return waits
+
+
+def test_geocoding_asks_ais_once_per_location_ever_without_a_key(data_root, no_waiting):
     with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
-        rsps.add(responses.GET, distribution_events.AIS + "5200%20LARCHWOOD%20AVE",
-                 body=(FIXTURES / "ais_search.json").read_text())
-        rsps.add(responses.GET, distribution_events.AIS + "S%2048TH%20ST%20AND%20FLORENCE%20AVE", status=404,
-                 json={"status": 404, "error": "Not Found"})
-        rows = events_at(park, park, corner)
+        rsps.add(responses.GET, PARK_URL, body=(FIXTURES / "ais_search.json").read_text())
+        rsps.add(responses.GET, CORNER_URL, status=404, json={"status": 404, "error": "Not Found"})
+        rows = events_at(PARK, PARK, CORNER)
         counts = distribution_events.geocode(rows)
         calls = ais_calls(rsps)
-        assert len(calls) == 2 and counts == {"geocoded": 2, "ais_requests": 2}
-        assert calls[0].request.headers["Authorization"] == "Gatekeeper-Key test-key"
-        assert "test-key" not in calls[0].request.url  # the key stays out of URLs and logs
-    assert rows[0] == {"location": park, "lat": 39.9531, "lng": -75.2271, "geocode_match": "exact"}
+        assert len(calls) == 2 and "Authorization" not in calls[0].request.headers
+        assert "phl-data-commons" in calls[0].request.headers["User-Agent"]
+    assert counts["ais_lookups"] == 2 and counts["ais_cache_hits"] == 0 and counts["ais_failed"] == 0
+    assert counts["ais_unmatched"] == 1 and json.loads(counts["ais_match_types"]) == {"exact": 1, "unmatched": 1}
+    assert no_waiting == [distribution_events.AIS_PAUSE]  # one pause, between the two lookups
+    assert rows[0] == {"location": PARK, "lat": 39.9531, "lng": -75.2271, "geocode_match": "exact"}
     assert rows[2]["lat"] is None and rows[2]["geocode_match"] == "unmatched"
-    with responses.RequestsMock() as rsps:  # the next run: both answers come from the lookup table
-        again = events_at(park, corner)
-        assert distribution_events.geocode(again) == {"geocoded": 1, "ais_requests": 0}
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:  # next run: from the lookup table
+        again = events_at(PARK, CORNER)
+        counts = distribution_events.geocode(again)
         assert ais_calls(rsps) == [] and again[0]["lng"] == -75.2271
+    assert counts["ais_lookups"] == 0 and counts["ais_cache_hits"] == 2
     assert {c["query"] for c in cached("sharing_excess", "distribution_events", "geocodes")} == \
         {"5200 LARCHWOOD AVE", "S 48TH ST AND FLORENCE AVE"}
 
 
-def test_without_a_key_nothing_is_geocoded(data_root, monkeypatch):
-    monkeypatch.delenv("PDC_AIS_KEY", raising=False)
-    with responses.RequestsMock() as rsps:
-        rows = events_at("Clark Park, 4300 Baltimore Ave, Philadelphia, PA 19104, USA")
-        assert distribution_events.geocode(rows) == {"geocoded": 0, "ais_requests": 0}
-        assert ais_calls(rsps) == []
-    assert rows[0]["lat"] is None and rows[0]["geocode_match"] is None
+def test_a_key_only_raises_the_pace_and_stays_out_of_the_url(data_root, no_waiting, monkeypatch):
+    monkeypatch.setenv("PDC_AIS_KEY", "test-key")
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
+        rsps.add(responses.GET, PARK_URL, body=(FIXTURES / "ais_search.json").read_text())
+        rsps.add(responses.GET, CORNER_URL, status=404, json={})
+        distribution_events.geocode(events_at(PARK, CORNER))
+        calls = ais_calls(rsps)
+    assert calls[0].request.headers["Authorization"] == "Gatekeeper-Key test-key"
+    assert all("test-key" not in c.request.url for c in calls)
+    assert no_waiting == [distribution_events.AIS_PAUSE_WITH_KEY]
+
+
+def test_a_429_is_waited_out_as_retry_after_says(data_root, no_waiting):
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
+        rsps.add(responses.GET, PARK_URL, status=429, headers={"Retry-After": "7"})
+        rsps.add(responses.GET, PARK_URL, body=(FIXTURES / "ais_search.json").read_text())
+        rows = events_at(PARK)
+        counts = distribution_events.geocode(rows)
+        assert len(ais_calls(rsps)) == 2
+    assert no_waiting == [7.0] and counts["rate_limited"] == 1 and rows[0]["geocode_match"] == "exact"
+
+
+def test_a_lookup_that_keeps_failing_is_left_for_the_next_run(data_root, no_waiting):
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
+        rsps.add(responses.GET, PARK_URL, status=503)  # no Retry-After: 5, 10, 20 seconds
+        rows = events_at(PARK)
+        counts = distribution_events.geocode(rows)
+        assert len(ais_calls(rsps)) == distribution_events.AIS_ATTEMPTS
+    assert no_waiting == [5.0, 10.0, 20.0] and counts["ais_failed"] == 1 and rows[0]["lat"] is None
+    assert cached("sharing_excess", "distribution_events", "geocodes") == []  # not kept: tried again next run
+
+
+def test_the_cap_stops_lookups(data_root, no_waiting, monkeypatch):
+    monkeypatch.setenv("PDC_AIS_MAX_LOOKUPS", "1")
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
+        rsps.add(responses.GET, PARK_URL, body=(FIXTURES / "ais_search.json").read_text())
+        rsps.add(responses.GET, CORNER_URL, status=404, json={})
+        counts = distribution_events.geocode(events_at(PARK, CORNER))
+        assert len(ais_calls(rsps)) == 1
+    assert counts["ais_lookups"] == 1 and counts["ais_over_cap"] == 1
