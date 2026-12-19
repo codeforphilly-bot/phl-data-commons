@@ -7,8 +7,9 @@ models:
     places to get free food, one row per site. The map also lists sites in the suburbs and New Jersey,
     which are left out: a site is kept when its address names Philadelphia, PA (or a 191xx ZIP), or
     names no city or state and its marker is inside the City's extent. Each site's hours and phone
-    number are in free text on the map, which is not copied here because it can name a person; read
-    them on the source page. Source page:
+    number are in free text on the map, which is not copied here because it can name a person; the
+    hours columns are read out of it by a Claude model (when the pipeline has a key; empty otherwise)
+    and can be wrong, so check the source page before relying on them. Source page:
     https://www.sharefoodprogram.org/find-food/find-a-food-site/
   meta:
     published:
@@ -38,6 +39,32 @@ models:
   - name: visit_frequency
     description: The partner pantry's answer to "How often can visitors get food from the pantry?" (for
       example "Once per distribution"). Empty for sites that are not asked.
+  - name: hours
+    description: >-
+      The opening hours read out of the site's description on the map, as JSON: a list of periods,
+      each {"day": "Mon".."Sun", "open": "HH:MM", "close": "HH:MM" (24-hour, 24:00 for midnight),
+      "weeks_of_month": [] for every week or the weeks it is open (1 the first, -1 the last),
+      "until_food_runs_out": true when the text says it runs until the food is gone (close is then the
+      same as open when no closing time is given)}. Read by a Claude model (hours_extracted_by) and
+      checked against that shape; [] when hours_outcome is not extracted; empty when not read at all.
+      In DuckDB, from_json(hours, '[{"day":"VARCHAR","open":"VARCHAR","close":"VARCHAR",
+      "weeks_of_month":["INTEGER"],"until_food_runs_out":"BOOLEAN"}]') gives a list of structs.
+  - name: hours_outcome
+    description: What reading the hours found - extracted (hours has every period the text gives),
+      no_hours_in_text, or could_not_extract (the text gives days or times too unclear to write down,
+      such as "the Thursday after the 3rd Monday"). Empty when the description was not read (no key, or
+      the model call failed).
+  - name: open_24_7
+    description: True when the description says the site is always open (24/7). Empty when not read.
+  - name: appointment_required
+    description: Whether the description says a visit needs an appointment - yes, no or not_stated
+      (yes also when only some of the times need one). Empty when not read.
+  - name: hours_other_conditions
+    description: True when the description adds closures, holiday changes, eligibility or other
+      conditions to the times; read them on the source page. Empty when not read.
+  - name: hours_extracted_by
+    description: The model and prompt version that read the hours (for example "claude-haiku-5-5
+      hours-v1"); a new model or prompt reads every description again. Empty when not read by a model.
   - name: lat
     description: Latitude of the site's marker (WGS 84).
   - name: lng

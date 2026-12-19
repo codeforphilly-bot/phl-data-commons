@@ -129,6 +129,7 @@ def test_share_food_program_lands_approved_markers_in_the_city_without_free_text
     assert second["address"] == "320 Arch Street" and second["service_area"] is None
     assert second["title"].startswith("Friends Pantry & Community Fridge")
     assert second["open_days"] == "Wednesday, Thursday, Friday, Saturday, Sunday"
+    assert first["hours"] is None and first["hours_outcome"] is None  # no ANTHROPIC_API_KEY: not read
 
 
 def test_sharing_excess_expands_repeating_events_into_occurrences():

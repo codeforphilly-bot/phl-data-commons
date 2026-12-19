@@ -1,0 +1,60 @@
+{
+ "about": "Synthetic food site descriptions, written in the style of the Share Food Program map's (no real site, phone or person), each with the hours a careful reader writes down. Used by scripts/compare_hours_models.py to measure accuracy, and by tests.",
+ "cases": [
+  {
+   "id": "weekly-two-days",
+   "description": "215-555-0100 | Wednesdays: | 12 - 2 PM | Saturdays: | 9 - 11 AM |",
+   "expected": {"outcome": "extracted", "open_24_7": false, "appointment_required": "not_stated", "other_conditions": false,
+    "periods": [
+     {"day": "Wed", "open": "12:00", "close": "14:00", "weeks_of_month": [], "until_food_runs_out": false},
+     {"day": "Sat", "open": "09:00", "close": "11:00", "weeks_of_month": [], "until_food_runs_out": false}]}
+  },
+  {
+   "id": "third-saturday",
+   "description": "3rd Saturday of the month: | 9:30 - 11:30 AM | 215-555-0101 |",
+   "expected": {"outcome": "extracted", "open_24_7": false, "appointment_required": "not_stated", "other_conditions": false,
+    "periods": [
+     {"day": "Sat", "open": "09:30", "close": "11:30", "weeks_of_month": [3], "until_food_runs_out": false}]}
+  },
+  {
+   "id": "fridge-24-7",
+   "description": "24/7 | Take what you need, leave what you can. |",
+   "expected": {"outcome": "no_hours_in_text", "open_24_7": true, "appointment_required": "not_stated", "other_conditions": false,
+    "periods": []}
+  },
+  {
+   "id": "until-gone",
+   "description": "Phone Number: 215-555-0102 | Tuesday, Wednesday: 8 AM - until gone |",
+   "expected": {"outcome": "extracted", "open_24_7": false, "appointment_required": "not_stated", "other_conditions": false,
+    "periods": [
+     {"day": "Tue", "open": "08:00", "close": "08:00", "weeks_of_month": [], "until_food_runs_out": true},
+     {"day": "Wed", "open": "08:00", "close": "08:00", "weeks_of_month": [], "until_food_runs_out": true}]}
+  },
+  {
+   "id": "appointments-and-closure",
+   "description": "Call 215-555-0103 or email pantry@example.org for appointments. | Thursdays 10:30 AM-12 PM (by appointment only) | *Closed for Thanksgiving 11/26 |",
+   "expected": {"outcome": "extracted", "open_24_7": false, "appointment_required": "yes", "other_conditions": true,
+    "periods": [
+     {"day": "Thu", "open": "10:30", "close": "12:00", "weeks_of_month": [], "until_food_runs_out": false}]}
+  },
+  {
+   "id": "relative-day",
+   "description": "Thursday following the 3rd Monday: | 10 AM - 12 PM | 215-555-0104 |",
+   "expected": {"outcome": "could_not_extract", "open_24_7": false, "appointment_required": "not_stated", "other_conditions": false,
+    "periods": []}
+  },
+  {
+   "id": "first-and-last",
+   "description": "1st and last Friday | 5 - 7 PM | Walk-ups welcome, no appointment needed. | Coordinator Name: Jane Example |",
+   "expected": {"outcome": "extracted", "open_24_7": false, "appointment_required": "no", "other_conditions": false,
+    "periods": [
+     {"day": "Fri", "open": "17:00", "close": "19:00", "weeks_of_month": [-1, 1], "until_food_runs_out": false}]}
+  },
+  {
+   "id": "no-hours",
+   "description": "View Frequently Asked Questions |",
+   "expected": {"outcome": "no_hours_in_text", "open_24_7": false, "appointment_required": "not_stated", "other_conditions": false,
+    "periods": []}
+  }
+ ]
+}

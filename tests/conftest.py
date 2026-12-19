@@ -30,10 +30,11 @@ def instance():
 
 @pytest.fixture
 def data_root(tmp_path, monkeypatch):
-    """A fresh PDC_DATA_ROOT per test."""
+    """A fresh PDC_DATA_ROOT per test, and no key for a paid or keyed service (a test that needs one
+    sets a fake one), so no test reaches AIS or a model."""
     monkeypatch.setenv("PDC_DATA_ROOT", str(tmp_path))
-    monkeypatch.delenv("PDC_RAW_URL", raising=False)
-    monkeypatch.delenv("PDC_PUBLIC_URL", raising=False)
+    for name in ("PDC_RAW_URL", "PDC_PUBLIC_URL", "PDC_AIS_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
     return tmp_path
 
 

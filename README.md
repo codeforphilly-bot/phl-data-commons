@@ -299,16 +299,28 @@ dbt and publishes. Requests go out one page at a time (1,000 rows per page).
 
 Everything is written under `data/`, which git ignores. To put it elsewhere, set `PDC_DATA_ROOT`.
 
-Two sources use a key when one is set, and work without it:
+Two sources use a key when one is set, and work without it (tests never see a key):
 
 | Variable | Used by | Without it |
 | --- | --- | --- |
 | `PDC_AIS_KEY` | `sharing_excess/distribution_events`: geocodes each event's location with the City's [Address Information System](https://github.com/CityOfPhiladelphia/ais) (AIS), which gives each application a key (email ithelp@phila.gov, copying maps@phila.gov, and ask for the ticket to go to CityGeo) | `lat` and `lng` are empty; one log line says so |
+| `ANTHROPIC_API_KEY` | `share_food_program/food_sites`: reads each site's opening hours out of its free-text description with a Claude model (`lib/hours.py`) | the hours columns are empty; one log line says so; nothing is sent |
+| `PDC_EXTRACT_MODEL` | the model that reads them (default `claude-haiku-5-5`, the cheapest) | |
+| `PDC_EXTRACT_MAX_CALLS` | the most model calls one run makes (default 200) | |
 
 Each location is sent to AIS once: the answers are kept beside the raw rows, in
 `raw/sharing_excess/distribution_events/geocodes/`, and read back on the next run (`cached` in
 `lib/land.py`), so only a location never seen before is looked up. Delete that folder to look
 everything up again.
+
+The hours work the same way. A description can name a person or give a phone number or email, so it
+is held in memory and sent to the model only: it is never landed, cached, logged or published. The
+model must answer in a fixed shape with no free text (days, HH:MM times, weeks of the month and a few
+yes/no values), checked again in code, which also refuses any answer with something like an email or
+a phone number in it. The cache, `raw/share_food_program/food_sites/hours_cache/`, keeps only a
+sha256 of each description (with the prompt version, schema version and model) and the checked
+answer, so a description is read once; a new model or prompt reads them all again. Never set
+`ANTHROPIC_LOG=debug` for a run: the SDK would log the requests.
 
 Other commands:
 
@@ -397,6 +409,7 @@ src/phl_data_commons/
   lib/publish.py                    snapshots, PMTiles, STAC, thumbnails, styles, README.md and AGENTS.md
   lib/store.py                      the public folder or bucket the publish step writes to
   lib/docs.py                       the dbt docs page, cleaned of local paths and run metadata
+  lib/hours.py                      opening hours read out of free text by a Claude model, checked and cached
 dbt/
   macros/stage.sql                  the body of every staging model
   models/staging/<publisher>/       stg_<publisher>__<table>.sql and .yml, and the publisher's source
@@ -434,19 +447,29 @@ module (v0.6.1), following its complete example and an earlier deployment of the
   cannot read Cloud Storage with Google credentials (only with HMAC keys, which this project does
   not create), so the dbt step first copies the raw rows and snapshots it needs to the run's own
   disk.
-- Keys reach the run workers from Secret Manager, never from tf or the images: create the secret
-  once, then grant it and name its variable in the module call in `tf/main.tf`
-  (`secret_grants` and `run_worker_secret_env`), and apply:
+- Keys reach the run workers from Secret Manager, never from tf or the images (so no key is in tf
+  state): create each secret once (the AIS key the same way, as `pdc-ais-key`), then grant it and
+  name its variable in the module call in `tf/main.tf` (`secret_grants` and
+  `run_worker_secret_env`), and apply:
 
   ```bash
-  gcloud secrets create pdc-ais-key --replication-policy=automatic --project phl-data-commons
-  gcloud secrets versions add pdc-ais-key --data-file=- --project phl-data-commons   # paste, then Ctrl-D
+  gcloud secrets create pdc-anthropic-api-key --replication-policy=automatic --project phl-data-commons
+  gcloud secrets versions add pdc-anthropic-api-key --data-file=- --project phl-data-commons   # paste, then Ctrl-D
   ```
 
   ```hcl
-  secret_grants         = { ais = { secret_id = "pdc-ais-key" } }
-  run_worker_secret_env = { PDC_AIS_KEY = "pdc-ais-key" }
+  secret_grants = {
+    anthropic = { secret_id = "pdc-anthropic-api-key" }
+    ais       = { secret_id = "pdc-ais-key" }
+  }
+  run_worker_secret_env = {
+    ANTHROPIC_API_KEY = "pdc-anthropic-api-key"
+    PDC_AIS_KEY       = "pdc-ais-key"
+  }
   ```
+
+  Only the run workers get the keys (the module's default for `secret_grants`). `PDC_EXTRACT_MODEL`
+  and `PDC_EXTRACT_MAX_CALLS` are plain settings: add them to `extra_env` to change the defaults.
 
 - The UI is at <https://dagster.phl.io>, a hostname behind Google sign-in: Identity-Aware Proxy
   on the Cloud Run service lets in the accounts of one Google Workspace domain and anyone in
