@@ -85,6 +85,7 @@ PUBLISHERS = {
     "septa": {"name": "Southeastern Pennsylvania Transportation Authority (SEPTA)", "url": "https://www.septa.org/"},
     "indego": {"name": "Indego", "url": "https://www.rideindego.com/"},
     "share_food_program": {"name": "Share Food Program", "url": "https://www.sharefoodprogram.org/"},
+    "sharing_excess": {"name": "Sharing Excess", "url": "https://www.sharingexcess.com/"},
 }
 # Who keeps this copy: the last provider of every collection.
 HOST = {"name": "Philly Data Commons", "roles": ["processor", "host"],

@@ -1,0 +1,17 @@
+version: 2
+sources:
+- name: sharing_excess
+  description: Rows as dlt landed them from Sharing Excess, a food rescue nonprofit, one folder per table
+    under raw/sharing_excess/.
+  meta:
+    external_location: read_parquet('{{ env_var('PDC_RAW_PATH', env_var('PDC_DATA_ROOT', '../data') ~
+      '/raw') }}/sharing_excess/{name}/rows*/*.parquet', union_by_name = true)
+  tables:
+  - name: distribution_events
+    description: 'Sharing Excess pop-up distributions: rows as landed, one per occurrence of each event on its
+      public calendar. Source page: https://www.sharingexcess.com/find-food'
+    meta:
+      dagster:
+        asset_key:
+        - sharing_excess
+        - distribution_events
