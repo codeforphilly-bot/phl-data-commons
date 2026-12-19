@@ -1,0 +1,46 @@
+version: 2
+models:
+- name: stg_share_food_program__food_sites
+  description: >-
+    A copy of the food sites the Share Food Program, a hunger-relief nonprofit in Philadelphia, publishes on its "Find a
+    Food Site" map: partner pantries, community fridges and other places to get free food, in the city
+    and around it (some are in the suburbs or New Jersey), one row per site the map shows. Each site's
+    hours and phone number are in free text on the map, which is not copied here because it can name a
+    person; read them on the source page. Source page:
+    https://www.sharefoodprogram.org/find-food/find-a-food-site/
+  meta:
+    published:
+      id: share_food_program_food_sites
+      topic: health_human_services
+      title: Share Food Program Food Sites
+      source_page: https://www.sharefoodprogram.org/find-food/find-a-food-site/
+      update_frequency: not stated
+  columns:
+  - name: id
+    description: The map's id for the site's marker, for example 85.
+    data_tests: [unique, not_null]
+  - name: title
+    description: The site's name as the map shows it.
+  - name: address
+    description: The site's address as the map gives it, usually street, city, state and country. Not always
+      in one format, and some carry no city.
+  - name: open_days
+    description: The days of the week the site is open, from the map's "Open On" filter (for example
+      "Wednesday, Saturday"). Empty when the map lists no day.
+  - name: category_ids
+    description: The map's category ids for the site, comma-separated, as the API gives them; open_days is
+      read from them (1 Monday, 4 Tuesday, 5 Wednesday, 6 Thursday, 7 Friday, 8 Saturday, 9 Sunday).
+  - name: service_area
+    description: The partner pantry's answer to "What is the pantry service area?" (for example "City of
+      Philadelphia", or a list of ZIP codes). Empty for sites that are not asked.
+  - name: visit_frequency
+    description: The partner pantry's answer to "How often can visitors get food from the pantry?" (for
+      example "Once per distribution"). Empty for sites that are not asked.
+  - name: lat
+    description: Latitude of the site's marker (WGS 84).
+  - name: lng
+    description: Longitude of the site's marker (WGS 84).
+  - name: geometry
+    description: The site's location as a point, from lng and lat (EPSG:4326).
+    meta:
+      expr: ST_Point(lng, lat)

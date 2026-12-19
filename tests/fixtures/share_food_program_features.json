@@ -1,0 +1,132 @@
+{
+ "request": {
+  "filter": {
+   "map_id": "3",
+   "mashupIDs": [],
+   "customFields": []
+  }
+ },
+ "markers": [
+  {
+   "map_id": "3",
+   "address": "912-18 North 41st Street, Philadelphia, PA, USA",
+   "description": "<p>215-555-0100</p><p>Wednesdays:<br />12 - 2 PM</p><p>Saturdays:<br />9 - 11 AM</p>",
+   "pic": "",
+   "link": "",
+   "icon": {
+    "url": "https://www.sharefoodprogram.org/wp-content/plugins/wp-google-maps/images/spotlight-poi3.png",
+    "retina": false
+   },
+   "lat": "39.9707658",
+   "lng": "-75.20629149999999",
+   "anim": "0",
+   "title": "Second Antioch Baptist Church",
+   "infoopen": "0",
+   "category": "",
+   "approved": "1",
+   "retina": "0",
+   "type": "0",
+   "did": "",
+   "sticky": "0",
+   "layergroup": "0",
+   "id": "85",
+   "categories": [
+    "5",
+    "8"
+   ],
+   "custom_field_data": [
+    {
+     "id": 8,
+     "name": "What is the pantry service area?",
+     "value": "<b>What is the pantry service area?</b><br>City of Philadelphia"
+    },
+    {
+     "id": 9,
+     "name": "How often can visitors get food from the pantry?",
+     "value": "<b>How often can visitors get food from the pantry?</b><br>Once per distribution"
+    }
+   ],
+   "custom_fields_html": "<p data-hide-in-marker-listings=\"true\"  data-custom-field-id=\"8\" data-custom-field-name=\"What is the pantry service area?\" ><b>What is the pantry service area?</b><br>City of Philadelphia</p><p data-hide-in-marker-listings=\"true\"  data-custom-field-id=\"9\" data-custom-field-name=\"How often can visitors get food from the pantry?\" ><b>How often can visitors get food from the pantry?</b><br>Once per distribution</p>"
+  },
+  {
+   "map_id": "3",
+   "address": "800 W Marshall St, Norristown, PA, USA",
+   "description": "<p>Coordinator Name: Jane Example</p><p>jane@example.org</p>",
+   "pic": "",
+   "link": "",
+   "icon": {
+    "url": "https://www.sharefoodprogram.org/wp-content/plugins/wp-google-maps/images/spotlight-poi3.png",
+    "retina": false
+   },
+   "lat": "40.1216473",
+   "lng": "-75.3522385",
+   "anim": "0",
+   "title": "Haws Avenue Food Pantry &amp; Haws Avenue Soup Kitchen",
+   "infoopen": "0",
+   "category": "",
+   "approved": "1",
+   "retina": "0",
+   "type": "0",
+   "did": "",
+   "sticky": "0",
+   "other_data": "",
+   "layergroup": "0",
+   "id": "300",
+   "categories": [
+    "1",
+    "4",
+    "8",
+    "9"
+   ],
+   "custom_field_data": [],
+   "custom_fields_html": ""
+  },
+  {
+   "map_id": "3",
+   "address": "3001 Walnut St. Lower Level, Philadelphia, PA, USA",
+   "description": "<p>3rd Saturday of the month</p>",
+   "pic": "",
+   "link": "",
+   "icon": {
+    "url": "https://www.sharefoodprogram.org/wp-content/plugins/wp-google-maps/images/spotlight-poi3.png",
+    "retina": false
+   },
+   "lat": "39.952135",
+   "lng": "-75.1846791",
+   "anim": "0",
+   "title": "Martin Luther King Jr. Association for Nonviolence, Inc. (MLK)",
+   "infoopen": "0",
+   "category": "",
+   "approved": "0",
+   "retina": "0",
+   "type": "0",
+   "did": "",
+   "sticky": "0",
+   "other_data": "",
+   "layergroup": "0",
+   "id": "422",
+   "categories": [
+    "8"
+   ],
+   "custom_field_data": [
+    {
+     "id": 8,
+     "name": "What is the pantry service area?",
+     "value": "<b>What is the pantry service area?</b><br>City of Philadelphia"
+    },
+    {
+     "id": 9,
+     "name": "How often can visitors get food from the pantry?",
+     "value": "<b>How often can visitors get food from the pantry?</b><br>Once per distribution"
+    }
+   ],
+   "custom_fields_html": "<p data-hide-in-marker-listings=\"true\"  data-custom-field-id=\"8\" data-custom-field-name=\"What is the pantry service area?\" ><b>What is the pantry service area?</b><br>City of Philadelphia</p><p data-hide-in-marker-listings=\"true\"  data-custom-field-id=\"9\" data-custom-field-name=\"How often can visitors get food from the pantry?\" ><b>How often can visitors get food from the pantry?</b><br>Once per distribution</p>"
+  }
+ ],
+ "circles": [],
+ "pointlabels": [],
+ "polygons": [],
+ "polylines": [],
+ "rectangles": [],
+ "heatmaps": []
+}

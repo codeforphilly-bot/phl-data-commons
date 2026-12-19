@@ -1,0 +1,17 @@
+version: 2
+sources:
+- name: share_food_program
+  description: Rows as dlt landed them from the Share Food Program, a hunger-relief nonprofit in Philadelphia, one folder per
+    table under raw/share_food_program/.
+  meta:
+    external_location: read_parquet('{{ env_var('PDC_RAW_PATH', env_var('PDC_DATA_ROOT', '../data') ~
+      '/raw') }}/share_food_program/{name}/rows*/*.parquet', union_by_name = true)
+  tables:
+  - name: food_sites
+    description: 'Share Food Program food sites: rows as landed, one per approved marker of its "Find a Food
+      Site" map. Source page: https://www.sharefoodprogram.org/find-food/find-a-food-site/'
+    meta:
+      dagster:
+        asset_key:
+        - share_food_program
+        - food_sites
