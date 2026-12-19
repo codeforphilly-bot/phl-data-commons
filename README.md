@@ -299,6 +299,17 @@ dbt and publishes. Requests go out one page at a time (1,000 rows per page).
 
 Everything is written under `data/`, which git ignores. To put it elsewhere, set `PDC_DATA_ROOT`.
 
+Two sources use a key when one is set, and work without it:
+
+| Variable | Used by | Without it |
+| --- | --- | --- |
+| `PDC_AIS_KEY` | `sharing_excess/distribution_events`: geocodes each event's location with the City's [Address Information System](https://github.com/CityOfPhiladelphia/ais) (AIS), which gives each application a key (email ithelp@phila.gov, copying maps@phila.gov, and ask for the ticket to go to CityGeo) | `lat` and `lng` are empty; one log line says so |
+
+Each location is sent to AIS once: the answers are kept beside the raw rows, in
+`raw/sharing_excess/distribution_events/geocodes/`, and read back on the next run (`cached` in
+`lib/land.py`), so only a location never seen before is looked up. Delete that folder to look
+everything up again.
+
 Other commands:
 
 ```bash
@@ -423,6 +434,20 @@ module (v0.6.1), following its complete example and an earlier deployment of the
   cannot read Cloud Storage with Google credentials (only with HMAC keys, which this project does
   not create), so the dbt step first copies the raw rows and snapshots it needs to the run's own
   disk.
+- Keys reach the run workers from Secret Manager, never from tf or the images: create the secret
+  once, then grant it and name its variable in the module call in `tf/main.tf`
+  (`secret_grants` and `run_worker_secret_env`), and apply:
+
+  ```bash
+  gcloud secrets create pdc-ais-key --replication-policy=automatic --project phl-data-commons
+  gcloud secrets versions add pdc-ais-key --data-file=- --project phl-data-commons   # paste, then Ctrl-D
+  ```
+
+  ```hcl
+  secret_grants         = { ais = { secret_id = "pdc-ais-key" } }
+  run_worker_secret_env = { PDC_AIS_KEY = "pdc-ais-key" }
+  ```
+
 - The UI is at <https://dagster.phl.io>, a hostname behind Google sign-in: Identity-Aware Proxy
   on the Cloud Run service lets in the accounts of one Google Workspace domain and anyone in
   `iap_members` or `ui_members` (all set in the git-ignored `tf/terraform.tfvars`). Everyone else

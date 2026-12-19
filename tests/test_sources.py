@@ -10,6 +10,7 @@ import responses
 from phl_data_commons.defs.phila import arcgis, carto
 from phl_data_commons.defs.share_food_program import food_sites
 from phl_data_commons.defs.sharing_excess import distribution_events
+from phl_data_commons.lib.land import cached
 from tests.conftest import FIXTURES, fixture
 
 
@@ -167,3 +168,54 @@ def test_sharing_excess_lands_one_row_per_occurrence_in_philadelphia(data_root, 
     types = dict(duckdb.sql(f"select column_name, column_type from (describe select * from "
                             f"'{data_root}/raw/sharing_excess/distribution_events/rows/*.parquet')").fetchall())
     assert types["start_at"] == types["end_at"] == "TIMESTAMP WITH TIME ZONE"
+
+
+def test_ais_query_keeps_the_street_or_the_corner():
+    q = distribution_events.ais_query
+    assert q("Malcolm X Memorial Park, 5200 Larchwood Ave, Philadelphia, PA 19143, USA") == "5200 LARCHWOOD AVE"
+    assert q("South 52nd Street & Larchwood Avenue, S 52nd St & Larchwood Ave, Philadelphia, PA 19143, USA") == \
+        "S 52ND ST AND LARCHWOOD AVE"
+    assert q("Rittenhouse Square, Philadelphia, PA, USA") == "RITTENHOUSE SQUARE"
+
+
+def ais_calls(rsps):
+    return [c for c in rsps.calls if c.request.url.startswith(distribution_events.AIS)]
+
+
+def events_at(*locations):
+    return [{"location": loc} for loc in locations]
+
+
+def test_geocoding_asks_ais_once_per_location_across_runs(data_root, monkeypatch):
+    monkeypatch.setenv("PDC_AIS_KEY", "test-key")
+    monkeypatch.setattr(distribution_events, "AIS_PAUSE", 0)
+    park = "Malcolm X Memorial Park, 5200 Larchwood Ave, Philadelphia, PA 19143, USA"
+    corner = "S 48th St & Florence Ave, Philadelphia, PA 19143, USA"
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
+        rsps.add(responses.GET, distribution_events.AIS + "5200%20LARCHWOOD%20AVE",
+                 body=(FIXTURES / "ais_search.json").read_text())
+        rsps.add(responses.GET, distribution_events.AIS + "S%2048TH%20ST%20AND%20FLORENCE%20AVE", status=404,
+                 json={"status": 404, "error": "Not Found"})
+        rows = events_at(park, park, corner)
+        counts = distribution_events.geocode(rows)
+        calls = ais_calls(rsps)
+        assert len(calls) == 2 and counts == {"geocoded": 2, "ais_requests": 2}
+        assert calls[0].request.headers["Authorization"] == "Gatekeeper-Key test-key"
+        assert "test-key" not in calls[0].request.url  # the key stays out of URLs and logs
+    assert rows[0] == {"location": park, "lat": 39.9531, "lng": -75.2271, "geocode_match": "exact"}
+    assert rows[2]["lat"] is None and rows[2]["geocode_match"] == "unmatched"
+    with responses.RequestsMock() as rsps:  # the next run: both answers come from the lookup table
+        again = events_at(park, corner)
+        assert distribution_events.geocode(again) == {"geocoded": 1, "ais_requests": 0}
+        assert ais_calls(rsps) == [] and again[0]["lng"] == -75.2271
+    assert {c["query"] for c in cached("sharing_excess", "distribution_events", "geocodes")} == \
+        {"5200 LARCHWOOD AVE", "S 48TH ST AND FLORENCE AVE"}
+
+
+def test_without_a_key_nothing_is_geocoded(data_root, monkeypatch):
+    monkeypatch.delenv("PDC_AIS_KEY", raising=False)
+    with responses.RequestsMock() as rsps:
+        rows = events_at("Clark Park, 4300 Baltimore Ave, Philadelphia, PA 19104, USA")
+        assert distribution_events.geocode(rows) == {"geocoded": 0, "ais_requests": 0}
+        assert ais_calls(rsps) == []
+    assert rows[0]["lat"] is None and rows[0]["geocode_match"] is None

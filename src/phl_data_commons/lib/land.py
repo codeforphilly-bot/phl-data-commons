@@ -2,6 +2,7 @@
 
     <raw root>/<publisher>/<table>/rows/*.parquet          a whole table, replaced on each load
     <raw root>/<publisher>/<table>/rows_<year>/*.parquet   one year of a table loaded by year
+    <raw root>/<publisher>/<table>/<cache>/*.parquet       a lookup an asset keeps across runs (see cached)
 
 The raw root is a file:// URL locally and gs://<bucket>/raw when deployed (PDC_RAW_URL); dlt's
 filesystem destination takes both.
@@ -11,6 +12,8 @@ from __future__ import annotations
 
 import json
 import shutil
+import tempfile
+from pathlib import Path
 
 import dlt
 from dlt.common.normalizers.naming.snake_case import NamingConvention
@@ -36,6 +39,27 @@ def pipeline(publisher: str, table: str, name: str = "") -> dlt.Pipeline:
 def landed(p: dlt.Pipeline, table: str = "rows") -> int:
     """How many rows the pipeline's last run landed in a table."""
     return p.last_trace.last_normalize_info.row_counts.get(table, 0)
+
+
+def cached(publisher: str, table: str, name: str) -> list[dict]:
+    """The rows of a lookup table an asset landed beside its table on an earlier run, at
+    <raw root>/<publisher>/<table>/<name>/, read back (from the bucket when deployed): a cache that
+    outlives the table's own replace, so a value is computed once and never again. The asset lands
+    it again, whole, with pipeline(...).run(rows, table_name=name, write_disposition="replace").
+    Empty on the first run. dbt never reads it (the staging models read rows*/)."""
+    import pyarrow.parquet as pq
+
+    from .store import open_store
+
+    store = open_store(raw_url())
+    files = store.list(f"{publisher}/{table}/{name}/", ".parquet")
+    if not files:
+        return []
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, rel in enumerate(files):
+            store.get_file(rel, Path(tmp) / f"{i}.parquet")
+        rows = pq.read_table(tmp).to_pylist()
+    return [{k: v for k, v in r.items() if not k.startswith("_dlt")} for r in rows]
 
 
 def feature_row(feature: dict, skip: frozenset[str] = frozenset()) -> dict:

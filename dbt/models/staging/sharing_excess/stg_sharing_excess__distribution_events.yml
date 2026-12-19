@@ -9,6 +9,9 @@ models:
     of the load; the dated snapshots keep earlier listings. The calendar also covers the suburbs, New
     Jersey, New York, Chicago and Detroit, and has no city field: an event is kept when its location names
     Philadelphia, PA or a 191xx ZIP, and an event with no location, or one that names no city, is left out.
+    Locations are geocoded with the City's Address Information System (AIS) when the pipeline has an AIS
+    key; without one, lat and lng are empty. The table has no geometry column yet (it is published as plain
+    Parquet), so a reader makes points from lng and lat.
     Event descriptions are not copied, because they can name volunteers; read them on the source page.
     Source page: https://www.sharingexcess.com/find-food
   meta:
@@ -52,3 +55,12 @@ models:
     description: When the event (or this occurrence, when it was edited on its own) was last changed.
   - name: sequence
     description: The calendar's revision number for the event, which goes up with each change to it.
+  - name: lat
+    description: Latitude (WGS 84) of the location, from the City's Address Information System (AIS); empty
+      when the location was not geocoded or AIS found no match for it.
+  - name: lng
+    description: Longitude (WGS 84) of the location, from AIS; empty as lat is.
+  - name: geocode_match
+    description: How AIS matched the location's street address or corner, as AIS names it (exact, or a
+      partial match such as has_base or in_range; unmatched when it found none, and lat and lng are then
+      empty). Empty when the location was not sent to AIS (no AIS key).

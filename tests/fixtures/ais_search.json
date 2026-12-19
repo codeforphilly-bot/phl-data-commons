@@ -1,0 +1,16 @@
+{
+ "search_type": "address",
+ "query": "5200 LARCHWOOD AVE",
+ "normalized": "5200 LARCHWOOD AVE",
+ "page": 1, "page_count": 1, "page_size": 1, "total_size": 1,
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "ais_feature_type": "address",
+   "match_type": "exact",
+   "properties": {"street_address": "5200 LARCHWOOD AVE", "zip_code": "19143"},
+   "geometry": {"geocode_type": "pwd_parcel", "type": "Point", "coordinates": [-75.2271, 39.9531]}
+  }
+ ]
+}
