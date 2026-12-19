@@ -1,6 +1,7 @@
-"""Opening hours read by a model (lib/hours.py) and the food_sites asset's use of it, against a fake
-client: no request reaches a model."""
+"""Opening hours read by a model (lib/hours.py), the food_sites asset's use of it, and the model
+comparison script, all against a fake client: no request reaches a model."""
 
+import importlib.util
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,6 +18,10 @@ from phl_data_commons.lib.land import cached
 
 FIXTURES = Path(__file__).parent / "fixtures"
 LABELLED = {c["id"]: c for c in json.loads((FIXTURES / "hours_labelled.json").read_text())["cases"]}
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "compare_hours_models.py"
+spec = importlib.util.spec_from_file_location("compare_hours_models", SCRIPT)
+compare_hours_models = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(compare_hours_models)
 
 
 class FakeClient:
@@ -145,3 +150,23 @@ def materialize(instance, data_root) -> list[dict]:
     rel = duckdb.sql(f"select * from '{data_root}/raw/share_food_program/food_sites/rows/*.parquet'")
     return [dict(zip(rel.columns, r, strict=True)) for r in rel.fetchall()]
 
+
+def test_the_comparison_scores_models_against_labels_and_the_reference(tmp_path):
+    labelled = {k: (c["description"], c["expected"]) for k, c in LABELLED.items()}
+    live = {"85": "Wednesdays 12 - 2 PM", "86": "Saturdays 9 - 11 AM"}
+    clients = {"claude-haiku-5-5": FakeClient(no_hours),
+               "claude-opus-5-5": FakeClient(lambda t: LABELLED["weekly-two-days"]["expected"])}
+
+    class Router:  # one fake per model
+        messages = SimpleNamespace(create=lambda **kw: clients[kw["model"]].create(**kw))
+
+    results = compare_hours_models.compare(Router(), list(clients), labelled, live, "claude-opus-5-5", max_calls=100)
+    haiku, opus = results["claude-haiku-5-5"], results["claude-opus-5-5"]
+    assert haiku["accuracy"]["all_fields"] == len(LABELLED) and haiku["valid"] == len(LABELLED) + 2
+    assert opus["agreement_with_reference"]["all_fields"] == 2
+    assert haiku["agreement_with_reference"]["outcome"] == 0  # no_hours_in_text against extracted
+    assert haiku["cost_usd"] == pytest.approx((len(LABELLED) + 2) * (100 * 0.10 + 40 * 0.50 + 600 * 0.01) / 1e6)
+    text = compare_hours_models.report(results, "claude-opus-5-5")
+    assert "live, disagreements: outcome 2" in text and "Wednesdays" not in json.dumps(results, default=str)
+    with pytest.raises(SystemExit):
+        compare_hours_models.compare(Router(), list(clients), labelled, live, "claude-opus-5-5", max_calls=5)

@@ -322,6 +322,19 @@ sha256 of each description (with the prompt version, schema version and model) a
 answer, so a description is read once; a new model or prompt reads them all again. Never set
 `ANTHROPIC_LOG=debug` for a run: the SDK would log the requests.
 
+To find the cheapest model that reads the hours well, run the comparison (it spends money, about one
+call per description per model; not run by CI or the schedule):
+
+```bash
+export ANTHROPIC_API_KEY=...       # or `ant auth login`
+uv run python scripts/compare_hours_models.py --models claude-haiku-5-5 claude-sonnet-5-5 claude-opus-5-5
+```
+
+It scores each model against the hand-labelled synthetic descriptions in
+`tests/fixtures/hours_labelled.json` and against the last model on today's descriptions, and prints
+checks passed, accuracy and agreement per field, tokens and cost. It writes only answers and metrics,
+under `$PDC_DATA_ROOT/hours-compare/`.
+
 Other commands:
 
 ```bash
@@ -418,6 +431,7 @@ dbt/
   models/overview.md                the first page of the docs site
   tests/                            the description checks
 scripts/new_collection.py           writes a staging model from a table's landed rows
+scripts/compare_hours_models.py     by hand, with a key: which model reads the food sites' hours well, and its cost
 scripts/rewrite_snapshots_geoparquet_1_1.py   one-time, by hand: older snapshots to GeoParquet 1.1
 examples/gun-violence-dashboard/    a static page drawn only from published marts
 Containerfile, deploy/              the three images and the Dagster instance for Cloud Run
