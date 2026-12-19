@@ -1,7 +1,8 @@
 """A published catalog conforms to the Portolan profile (rashid) and to STAC (stac-validator).
 
 Publishes a small catalog of each kind this project has (points with snapshots, polygons by year, a
-table with no geometry), then runs both validators on it as a reader would. PMTiles, and with them
+table with no geometry, points of which some are null, and a day when none could be located), then
+runs both validators on it as a reader would. PMTiles, and with them
 the style and the rel:pmtiles link, are checked when tippecanoe is installed (CI installs it).
 """
 
@@ -30,12 +31,22 @@ def catalog(root: Path) -> Path:
     con.execute(f"copy (select i as id, 'stop ' || i as name, ST_Point(-75.2 + (i % 20) * 0.01, 39.9 + (i // 20) * 0.01) "
                 f"as geometry from range(400) t(i)) to '{build}/stops.parquet' (format parquet)")
     con.execute(f"copy (select i as district, i * 2.5 as value from range(10) t(i)) to '{build}/counts.parquet' (format parquet)")
+    # events located by a geocoder: some rows not located, then a day when the geocoder was down
+    con.execute(f"copy (select i as id, timestamptz '2026-12-01 17:00:00+00' + i * interval 1 day as start_at, "
+                f"case when i % 3 > 0 then ST_Point(-75.2 + i * 0.001, 39.95) end as geometry from range(30) t(i)) "
+                f"to '{build}/events.parquet' (format parquet)")
+    con.execute(f"copy (select i as id, timestamptz '2026-12-01 17:00:00+00' + i * interval 1 day as start_at, "
+                f"ST_Point(cast(null as double), cast(null as double)) as geometry from range(30) t(i)) "
+                f"to '{build}/events_unlocated.parquet' (format parquet)")
     store = LocalStore(root / "public")
     page = "https://opendataphilly.org/datasets/example/"
     common = {"description": "Test rows.", "update_frequency": "daily", "sources": {page: "phila"}}
     stops = publish.Item(id="stops", title="Stops", topic="transportation", model="stg_septa__stops",
                          columns={"id": "Id.", "name": "Name.", "geometry": "Where."},
                          **{**common, "sources": {page: "septa"}})
+    events = publish.Item(id="events", title="Events", topic="health_human_services", model="stg_sharing_excess__events",
+                          columns={"id": "Id.", "start_at": "When.", "geometry": "Where, when located."},
+                          **{**common, "sources": {page: "sharing_excess"}})
     for now in (DAY1, DAY2):  # the second run publishes nothing new, and must stay conformant
         publish.publish(stops, build / "stops.parquet", store, now=now)
         publish.publish(publish.Item(id="areas", title="Areas", topic="boundaries", model="stg_phila__areas",
@@ -44,6 +55,8 @@ def catalog(root: Path) -> Path:
         publish.publish(publish.Item(id="counts", title="Counts", topic="indicators", model="counts", spatial=False,
                                      columns={"district": "District.", "value": "Value."}, **common),
                         build / "counts.parquet", store, now=now)
+        publish.publish(events, build / ("events.parquet" if now == DAY1 else "events_unlocated.parquet"), store,
+                        now=now)
         publish.write_catalog(store)
     return root / "public"
 
@@ -68,4 +81,4 @@ def test_stac_validator_passes_every_object(tmp_path):
                           "--schema-map", publish.PORTOLAN, str(FIXTURES / "portolan-schema-stand-in.json"),
                           str(root / "catalog.json")], check=False, capture_output=True, text=True)
     results = json.loads(run.stdout[run.stdout.index("["):run.stdout.rindex("]") + 1])
-    assert len(results) == 4 and all(r["valid_stac"] for r in results), run.stdout
+    assert len(results) == 5 and all(r["valid_stac"] for r in results), run.stdout

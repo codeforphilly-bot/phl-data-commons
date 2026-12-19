@@ -55,6 +55,7 @@ def published_asset(model: dg.AssetKey, p: dict, sources: dict[str, str]) -> dg.
             "changed": ", ".join(c or "current" for c in res.changed) or "nothing",
             "reformatted": ", ".join(c or "current" for c in res.reformatted) or "none",
             "unchanged": ", ".join(c or "current" for c in res.unchanged) or "none",
+            "not_located": ", ".join(c or "current" for c in res.unlocated) or "none",
             "collection": res.collection, "pmtiles": res.pmtiles or "not built",
             "undescribed_columns": ", ".join(undescribed) or "none"})
         if p["geometry"]:

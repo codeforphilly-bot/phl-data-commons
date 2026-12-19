@@ -244,3 +244,40 @@ def test_style_and_thumbnail_are_deterministic(tmp_path):
     style = publish._style(item(), ["Point"])
     assert style["version"] == 8 and style["sources"]["data"]["url"] == "../stops.pmtiles"
     assert [layer["type"] for layer in style["layers"]] == ["circle"]
+
+
+def test_a_day_with_no_geometry_in_any_row_publishes_nothing_and_keeps_the_last_file(tmp_path, monkeypatch):
+    """A geocoder down on the first day leaves every geometry null: there is nothing to publish yet,
+    and on a later day the file published before stays, without failing the run."""
+    monkeypatch.setattr(publish.shutil, "which", lambda _: None)
+    con = publish.connect()
+    src = tmp_path / "build" / "stops.parquet"
+    src.parent.mkdir(parents=True)
+    unlocated = (f"copy (select i as id, 'x' as name, ST_Point(cast(null as double), cast(null as double)) as geometry "
+                 f"from range(3) t(i)) to '{src}' (format parquet)")
+    con.execute(unlocated)
+    store = LocalStore(tmp_path / "public")
+    res = publish.publish(item(), src, store, now=DAY1)
+    assert res.unlocated == [""] and res.changed == [] and res.collection is None
+    assert not (tmp_path / "public" / "transportation" / "stops").exists()
+    build(con, src, [(1, "a", -75.16), (2, "b", -75.15)])
+    publish.publish(item(), src, store, now=DAY1)
+    con.execute(unlocated)
+    res = publish.publish(item(), src, store, now=DAY2)
+    assert res.unlocated == [""] and res.changed == [] and res.rows == 2
+    doc = json.loads((tmp_path / "public" / "transportation" / "stops" / "collection.json").read_text())
+    assert doc["version"] == "2026-12-01" and doc["assets"]["stops"]["table:row_count"] == 2
+
+
+def test_rows_without_a_geometry_publish_beside_located_ones(tmp_path, monkeypatch):
+    monkeypatch.setattr(publish.shutil, "which", lambda _: None)
+    con = publish.connect()
+    src = tmp_path / "build" / "stops.parquet"
+    src.parent.mkdir(parents=True)
+    con.execute(f"copy (select i as id, 'x' as name, case when i > 0 then ST_Point(-75.16 + i * 0.01, 39.95) end "
+                f"as geometry from range(3) t(i)) to '{src}' (format parquet)")
+    res = publish.publish(item(), src, LocalStore(tmp_path / "public"), now=DAY1)
+    assert res.changed == [""] and res.rows == 3 and res.null_geometries == 1
+    out = tmp_path / "public" / "transportation" / "stops" / "stops.parquet"
+    assert json.loads(pq.read_schema(out).metadata[b"geo"])["version"] == "1.1.0"
+

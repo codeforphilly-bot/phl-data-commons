@@ -128,6 +128,10 @@ class Result:
     changed: list[str] = field(default_factory=list)  # asset keys written this run ("" = current)
     unchanged: list[str] = field(default_factory=list)
     reformatted: list[str] = field(default_factory=list)  # same rows, rewritten in the current format
+    # spatial, with no geometry in any row (nothing could be located, a geocoder down): not published
+    # this run, and the file published before stays. GeoParquet's row-group statistics (the bbox
+    # covering column) need some geometry, and DuckDB reads such a column back as plain BLOB.
+    unlocated: list[str] = field(default_factory=list)
     version: str | None = None
     rows: int = 0
     null_geometries: int = 0
@@ -543,6 +547,9 @@ def publish(item: Item, build: Path, store, now: datetime | None = None) -> Resu
         for part, src in parts.items():
             key = f"{item.id}-{part}" if part else item.id
             current_rel = f"year={part}/{item.id}.parquet" if part else f"{item.id}.parquet"
+            if item.spatial and not con.execute(f"select count(geometry) from read_parquet('{src}')").fetchone()[0]:
+                res.unlocated.append(part)
+                continue
             h = content_hash(con, src)
             cur = assets.get(key)
             same_rows = bool(cur) and cur.get("pdc:content_hash") == h
@@ -580,6 +587,8 @@ def publish(item: Item, build: Path, store, now: datetime | None = None) -> Resu
             sample = dst
 
         data = [a for a in assets.values() if "data" in a.get("roles", [])]
+        if not data:  # never published, and nothing to publish yet
+            return res
         res.rows = sum(a.get("table:row_count", 0) for a in data)
         res.null_geometries = sum(a.get("pdc:null_geometries", 0) for a in data)
 
@@ -588,6 +597,8 @@ def publish(item: Item, build: Path, store, now: datetime | None = None) -> Resu
         years = sorted(p for p in parts if p != NULL_YEAR)
         newest = years[-1] if item.yearly and years else ""
         drawn = parts[newest] if newest or not item.yearly else None
+        if newest in res.unlocated:  # nothing to draw: tiles, style and thumbnail stay as published
+            drawn = None
         if (res.changed or res.reformatted) and item.spatial and drawn:
             tiles = _pmtiles(con, drawn, work / f"{item.id}.pmtiles", item.id)
             if tiles:
