@@ -12,8 +12,10 @@ dependencies = [
     "dbt-duckdb>=1.12.0",
     "dlt[duckdb,gs,parquet]>=1.33.0",
     "google-cloud-scheduler>=2.21.0",
+    "icalendar>=7.3.3",
     "pillow>=13.0.0",
     "pyyaml>=6.0.5",
+    "recurring-ical-events>=3.10.3",
 ]
 
 [dependency-groups]
