@@ -151,15 +151,19 @@ def test_sharing_excess_expands_repeating_events_into_occurrences():
     assert allday["all_day"] and allday["start_at"].isoformat() == "2027-01-01T05:00:00+00:00"
 
 
-def test_sharing_excess_lands_one_row_per_occurrence(data_root, instance):
+def test_sharing_excess_lands_one_row_per_occurrence_in_philadelphia(data_root, instance):
     with responses.RequestsMock() as rsps:
         rsps.add(responses.GET, distribution_events.URL, body=(FIXTURES / "sharing_excess_calendar.ics").read_bytes())
         result = dg.materialize([distribution_events.distribution_events], instance=instance)
     assert result.success
+    [mat] = result.get_asset_materialization_events()
+    meta = {k: v.value for k, v in mat.materialization.metadata.items()}
+    assert meta["outside_philadelphia"] == 2 and meta["no_location"] == 1  # Camden, and one with no location
     rows = duckdb.sql(f"select * from '{data_root}/raw/sharing_excess/distribution_events/rows/*.parquet'")
     assert "description" not in rows.columns
-    [(n, distinct)] = duckdb.sql("select count(*), count(distinct (uid, start_at)) from rows").fetchall()
-    assert n == distinct and n >= 6  # the repeating event with no end grows with the load day
+    [(n, distinct, philadelphia)] = duckdb.sql("select count(*), count(distinct (uid, start_at)), "
+                                               "count(*) filter (where location like '%Philadelphia, PA%') from rows").fetchall()
+    assert n == distinct == philadelphia and n >= 5  # the repeating event with no end grows with the load day
     types = dict(duckdb.sql(f"select column_name, column_type from (describe select * from "
                             f"'{data_root}/raw/sharing_excess/distribution_events/rows/*.parquet')").fetchall())
     assert types["start_at"] == types["end_at"] == "TIMESTAMP WITH TIME ZONE"

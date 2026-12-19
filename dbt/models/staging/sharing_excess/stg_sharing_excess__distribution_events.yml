@@ -2,12 +2,13 @@ version: 2
 models:
 - name: stg_sharing_excess__distribution_events
   description: >-
-    A copy of the free food pop-up distributions Sharing Excess, a food rescue nonprofit, lists on its
-    public "Pop-up Distribution Calendar", one row per occurrence: each event as listed, and each date of a
-    repeating event, from the first the calendar holds to a year after the load. Sharing Excess deletes an
-    event that will not take place, so the rows are the events listed on the day of the load; the dated
-    snapshots keep earlier listings. The calendar covers every city Sharing Excess serves (mostly the
-    Philadelphia region, also New York, Chicago and Detroit). Locations are text as listed, not geocoded.
+    A copy of the free food pop-up distributions in Philadelphia that Sharing Excess, a food rescue
+    nonprofit, lists on its public "Pop-up Distribution Calendar", one row per occurrence: each event as
+    listed, and each date of a repeating event, from the first the calendar holds to a year after the load.
+    Sharing Excess deletes an event that will not take place, so the rows are the events listed on the day
+    of the load; the dated snapshots keep earlier listings. The calendar also covers the suburbs, New
+    Jersey, New York, Chicago and Detroit, and has no city field: an event is kept when its location names
+    Philadelphia, PA or a 191xx ZIP, and an event with no location, or one that names no city, is left out.
     Event descriptions are not copied, because they can name volunteers; read them on the source page.
     Source page: https://www.sharingexcess.com/find-food
   meta:
@@ -38,7 +39,8 @@ models:
   - name: summary
     description: The event's title as listed (for example "Malcolm X Park Pop-Up").
   - name: location
-    description: Where the event takes place, as listed, usually a venue name and a street address or a corner.
+    description: Where the event takes place, as listed, usually a venue name and a street address or a corner,
+      always naming Philadelphia.
   - name: status
     description: The event's iCalendar status, as given (CONFIRMED for every event so far).
   - name: rrule

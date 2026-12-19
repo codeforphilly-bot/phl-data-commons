@@ -37,8 +37,8 @@ Runs locally, and is deployed on Google Cloud Run (project `phl-data-commons`, r
     and average daily ridership by mode and by route
   - **indego**: bike share stations
   - **share_food_program**: the food sites in the city on the Share Food Program's "Find a Food Site" map
-  - **sharing_excess**: the pop-up free food distributions on Sharing Excess's public calendar, one
-    row per occurrence (a repeating event is expanded up to a year ahead)
+  - **sharing_excess**: the pop-up free food distributions in the city on Sharing Excess's public
+    calendar, one row per occurrence (a repeating event is expanded up to a year ahead)
 - One mart, `district_year_indicators`, counts shootings per council district and year, plus
   polling places, rail stations and kilometres of bike network per district.
 - Two marts back one civic project as it is: `philly_gun_violence_dashboard_shootings` and

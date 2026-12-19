@@ -1,3 +1,4 @@
+import re
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -15,6 +16,9 @@ URL = f"https://calendar.google.com/calendar/ical/{CALENDAR.replace('@', '%40')}
 HEADERS = {"User-Agent": "phl-data-commons (https://github.com/CodeForPhilly/phl-data-commons)"}
 LOCAL = ZoneInfo("America/New_York")  # the calendar's own time zone (X-WR-TIMEZONE)
 AHEAD = timedelta(days=365)  # a repeating event with no end date is expanded this far past the load day
+# The calendar covers every city Sharing Excess serves and has no city field: a location is in
+# Philadelphia when it names Philadelphia, PA or a 191xx ZIP.
+CITY = re.compile(r"\bPhiladelphia,?\s+(PA|Pennsylvania)\b|\bPA\s+191\d\d\b", re.IGNORECASE)
 
 
 def instant(value: date | datetime) -> datetime:
@@ -56,17 +60,22 @@ def occurrences(ics: bytes, today: date) -> list[dict]:
 
 @dg.asset(key=["sharing_excess", "distribution_events"], group_name="sharing_excess", kinds={"dlt", "parquet"})
 def distribution_events() -> dg.MaterializeResult:
-    """Every free food pop-up distribution on Sharing Excess's public calendar, one row per
-    occurrence: each event as listed, and each date of a repeating one.
+    """Every free food pop-up distribution in Philadelphia on Sharing Excess's public calendar, one
+    row per occurrence: each event as listed, and each date of a repeating one.
 
     Sharing Excess deletes an event from the calendar when it will not take place, so the rows
-    are the events listed on the day of the load. PHLASK read the same calendar before.
+    are the events listed on the day of the load. The calendar also lists other cities; an event
+    whose location does not name Philadelphia (or has none) is left out. PHLASK read the same
+    calendar before.
     """
     resp = requests.get(URL, headers=HEADERS, timeout=60)
-    rows = occurrences(resp.content, datetime.now(UTC).date())
+    every = occurrences(resp.content, datetime.now(UTC).date())
+    rows = [r for r in every if CITY.search(r["location"] or "")]
     load = pipeline("sharing_excess", "distribution_events")
     load.run(rows, table_name="rows", write_disposition="replace", loader_file_format="parquet",
              columns={"end_at": {"data_type": "timestamp"}, "location": {"data_type": "text"},
                       "rrule": {"data_type": "text"}, "created": {"data_type": "timestamp"},
                       "last_modified": {"data_type": "timestamp"}})
-    return dg.MaterializeResult(metadata={"rows": len(rows)})
+    return dg.MaterializeResult(metadata={
+        "rows": len(rows), "outside_philadelphia": len(every) - len(rows),
+        "no_location": sum(not r["location"] for r in every)})
