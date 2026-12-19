@@ -3,6 +3,7 @@ name = "phl_data_commons"
 requires-python = ">=3.12,<3.13"
 version = "0.1.0"
 dependencies = [
+    "anthropic>=2.23.0",
     "dagster==1.13.33",
     "dagster-contrib-gcp>=0.0.10",
     "dagster-dbt==0.29.33",
