@@ -36,7 +36,7 @@ Runs locally, and is deployed on Google Cloud Run (project `phl-data-commons`, r
   - **septa**: stations of every mode, lines and routes, stops, the Regional Rail station summary,
     and average daily ridership by mode and by route
   - **indego**: bike share stations
-  - **share_food_program**: the food sites on the Share Food Program's "Find a Food Site" map
+  - **share_food_program**: the food sites in the city on the Share Food Program's "Find a Food Site" map
   - **sharing_excess**: the pop-up free food distributions on Sharing Excess's public calendar, one
     row per occurrence (a repeating event is expanded up to a year ahead)
 - One mart, `district_year_indicators`, counts shootings per council district and year, plus

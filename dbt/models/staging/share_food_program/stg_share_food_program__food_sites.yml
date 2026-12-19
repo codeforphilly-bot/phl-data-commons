@@ -2,11 +2,13 @@ version: 2
 models:
 - name: stg_share_food_program__food_sites
   description: >-
-    A copy of the food sites the Share Food Program, a hunger-relief nonprofit in Philadelphia, publishes on its "Find a
-    Food Site" map: partner pantries, community fridges and other places to get free food, in the city
-    and around it (some are in the suburbs or New Jersey), one row per site the map shows. Each site's
-    hours and phone number are in free text on the map, which is not copied here because it can name a
-    person; read them on the source page. Source page:
+    A copy of the food sites in the City of Philadelphia that the Share Food Program, a hunger-relief
+    nonprofit, publishes on its "Find a Food Site" map: partner pantries, community fridges and other
+    places to get free food, one row per site. The map also lists sites in the suburbs and New Jersey,
+    which are left out: a site is kept when its address names Philadelphia, PA (or a 191xx ZIP), or
+    names no city or state and its marker is inside the City's extent. Each site's hours and phone
+    number are in free text on the map, which is not copied here because it can name a person; read
+    them on the source page. Source page:
     https://www.sharefoodprogram.org/find-food/find-a-food-site/
   meta:
     published:

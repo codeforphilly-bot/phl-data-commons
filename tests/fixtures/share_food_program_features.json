@@ -83,6 +83,40 @@
   },
   {
    "map_id": "3",
+   "address": "320 Arch Street",
+   "description": "<p>Fridge open 24/7</p>",
+   "pic": "",
+   "link": "",
+   "icon": {
+    "url": "//www.sharefoodprogram.org/wp-content/uploads/2024/05/6658c4250e2956.49405159-1.png",
+    "retina": false
+   },
+   "lat": "39.9519137",
+   "lng": "-75.1461657",
+   "anim": "0",
+   "title": "Friends Pantry &amp; Community Fridge @ Arch Street Meeting House ",
+   "infoopen": "0",
+   "category": "",
+   "approved": "1",
+   "retina": "0",
+   "type": "0",
+   "did": "",
+   "sticky": "0",
+   "other_data": "",
+   "layergroup": "0",
+   "id": "611",
+   "categories": [
+    "5",
+    "6",
+    "7",
+    "8",
+    "9"
+   ],
+   "custom_field_data": [],
+   "custom_fields_html": ""
+  },
+  {
+   "map_id": "3",
    "address": "3001 Walnut St. Lower Level, Philadelphia, PA, USA",
    "description": "<p>3rd Saturday of the month</p>",
    "pic": "",

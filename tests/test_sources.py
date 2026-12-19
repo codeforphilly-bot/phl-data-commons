@@ -110,21 +110,24 @@ def test_an_arcgis_layer_is_refetched_when_its_rows_are_gone(data_root, instance
         assert query.call_count == 2
 
 
-def test_share_food_program_lands_approved_markers_without_free_text(data_root, instance):
+def test_share_food_program_lands_approved_markers_in_the_city_without_free_text(data_root, instance):
     with responses.RequestsMock() as rsps:
         rsps.add(responses.GET, food_sites.URL, body=(FIXTURES / "share_food_program_features.json").read_text())
         result = dg.materialize([food_sites.food_sites], instance=instance)
     assert result.success
     [mat] = result.get_asset_materialization_events()
-    assert mat.materialization.metadata["rows"].value == 2  # the third marker is not approved
+    assert mat.materialization.metadata["rows"].value == 2  # the last marker is not approved
+    assert mat.materialization.metadata["outside_philadelphia"].value == 1  # Norristown
     rows = duckdb.sql(f"select * from '{data_root}/raw/share_food_program/food_sites/rows/*.parquet' order by id")
     assert "description" not in rows.columns  # free text that can name a person
     first, second = (dict(zip(rows.columns, r, strict=True)) for r in rows.fetchall())
     assert first["id"] == 85 and first["open_days"] == "Wednesday, Saturday" and first["category_ids"] == "5,8"
     assert first["service_area"] == "City of Philadelphia" and first["visit_frequency"] == "Once per distribution"
     assert isinstance(first["lat"], float) and isinstance(first["lng"], float)
-    assert second["title"].startswith("Haws Avenue Food Pantry & ") and second["service_area"] is None
-    assert second["open_days"] == "Monday, Tuesday, Saturday, Sunday"
+    # an address with no city or state, kept because its marker is inside the City's extent
+    assert second["address"] == "320 Arch Street" and second["service_area"] is None
+    assert second["title"].startswith("Friends Pantry & Community Fridge")
+    assert second["open_days"] == "Wednesday, Thursday, Friday, Saturday, Sunday"
 
 
 def test_sharing_excess_expands_repeating_events_into_occurrences():
